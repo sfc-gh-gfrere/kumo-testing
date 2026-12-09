@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="en">
+<head>
+<script>window.__LIBS_FALLBACK_BASE__ = "https://reports-render.prod3.snowflake.app/libs/";</script>
+<script>
+/* report-libs-harness v1 */
+// Resilient loader for Snowflake report libraries. Reports declare every external
+// JS/CSS dependency through window.loadLibs() instead of raw <script>/<link> tags.
+//
+// Each dependency is referenced by its pinned, root-relative /libs/<name>@<ver>/<file>
+// path. That path resolves first-party against whichever report renderer origin is
+// hosting the view (reports-render / workspace-render / the local preview harness),
+// which already serves the pinned library set under the matching per-render CSP. If
+// the relative load fails -- a raw download / file://, or the legacy opaque-origin
+// srcdoc viewer, none of which serve /libs/ -- the loader retries an absolute URL
+// built from window.__LIBS_FALLBACK_BASE__ (an absolute ".../libs/" base the publish
+// step injects; absent during local preview, where relative always resolves).
+//
+// The fallback therefore only engages where there is no CSP, so the absolute host
+// never needs to appear in any render CSP. The loader uses DOM injection + dynamic
+// import with .onload/.onerror properties (never inline on* attributes) and no eval,
+// so it runs cleanly under the renderer's strict CSP.
+(function () {
+  if (window.loadLibs) return; // idempotent: tolerate a double-inject (author + suspenders)
+
+  var LIBS_PREFIX = '/libs/';
+
+  // Absolute fallback URL for a pinned /libs path, or null when no base is configured
+  // (preview) or the path is not under /libs/ (then there is nothing to fall back to).
+  function absoluteFor(path) {
+    var base = window.__LIBS_FALLBACK_BASE__;
+    if (!base || path.indexOf(LIBS_PREFIX) !== 0) return null;
+    return base.replace(/\/+$/, '') + '/' + path.slice(LIBS_PREFIX.length);
+  }
+
+  function head() {
+    return document.head || document.documentElement;
+  }
+
+  // Load one classic/UMD script. Resolves once loaded; on a failed relative load,
+  // retries the absolute fallback before rejecting. The caller awaits sequentially,
+  // so declared order (e.g. vega before vega-lite before vega-embed) is preserved.
+  function loadScript(src) {
+    return new Promise(function (resolve, reject) {
+      var fallback = absoluteFor(src);
+      function attempt(url, isFallback) {
+        var el = document.createElement('script');
+        el.src = url;
+        el.onload = function () { resolve(); };
+        el.onerror = function () {
+          el.remove();
+          if (!isFallback && fallback) attempt(fallback, true);
+          else reject(new Error('loadLibs: failed to load script ' + src));
+        };
+        head().appendChild(el);
+      }
+      attempt(src, false);
+    });
+  }
+
+  // Load one stylesheet. Styling is non-fatal, so a terminal failure still resolves
+  // (the report renders unstyled rather than hanging). Fonts referenced by the CSS's
+  // own relative url(...) follow whichever href actually loaded.
+  function loadStyle(href) {
+    return new Promise(function (resolve) {
+      var fallback = absoluteFor(href);
+      function attempt(url, isFallback) {
+        var el = document.createElement('link');
+        el.rel = 'stylesheet';
+        el.href = url;
+        el.onload = function () { resolve(); };
+        el.onerror = function () {
+          el.remove();
+          if (!isFallback && fallback) {
+            attempt(fallback, true);
+          } else {
+            // Styling is non-fatal (don't hang the report), but surface it like the
+            // script/module loaders do rather than swallowing it silently.
+            console.warn('loadLibs: failed to load stylesheet ' + href);
+            resolve();
+          }
+        };
+        head().appendChild(el);
+      }
+      attempt(href, false);
+    });
+  }
+
+  // Load one ES module, returning its namespace. Dynamic import resolves relative to
+  // the document base (the renderer origin in an iframe); on failure, retry absolute.
+  function loadModule(src) {
+    var fallback = absoluteFor(src);
+    return import(src).catch(function (err) {
+      if (fallback) return import(fallback);
+      throw err;
+    });
+  }
+
+  // loadLibs({ styles: [path], scripts: [path], modules: { name: path } })
+  // Resolves to an object of the imported module namespaces keyed by the given names.
+  // Classic scripts expose their usual globals (window.Chart, window.d3, ...).
+  window.loadLibs = async function (manifest) {
+    manifest = manifest || {};
+
+    // Stylesheets load in parallel (order-independent).
+    await Promise.all((manifest.styles || []).map(loadStyle));
+
+    // Classic scripts load in declared order so dependents see their dependencies.
+    var scripts = manifest.scripts || [];
+    for (var i = 0; i < scripts.length; i++) {
+      await loadScript(scripts[i]);
+    }
+
+    // ES modules, keyed by the caller's chosen binding name.
+    var out = {};
+    var modules = manifest.modules || {};
+    var names = Object.keys(modules);
+    for (var j = 0; j < names.length; j++) {
+      out[names[j]] = await loadModule(modules[names[j]]);
+    }
+    // Classic/UMD scripts expose a global (window.Chart, window.vega, …) rather than a
+    // return value. Wrap the module namespaces in a view that falls back to the global of
+    // the same name, so a caller can uniformly destructure either kind:
+    //   const { Chart, THREE } = await loadLibs({ scripts:[chart], modules:{ THREE: three } });
+    // (window.Chart etc. still work directly too.)
+    return new Proxy(out, {
+      get: function (target, prop) {
+        return prop in target ? target[prop] : window[prop];
+      },
+      has: function (target, prop) {
+        return prop in target || prop in window;
+      },
+    });
+  };
+})();
+</script>
+
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="snowflake-source" content="cortex-agent-authored">
+<title>Kumo-Tabular — Test Results</title>
+<script type="application/json" id="snowflake-report-metadata">
+{"schemaVersion":1,"generated":"2026-12-09",
+ "intent":"Results of the Kumo-Tabular Cluster 1 tests: accuracy vs history size, GPU memory, run time, and the right GPU size.",
+ "dataSources":[{"type":"table","name":"SYNTHETIC_STORE_DATA.KUMO_TESTING.C01_CONTEXT_SIZE_TEST"},{"type":"table","name":"SYNTHETIC_STORE_DATA.KUMO_TESTING.C01_VRAM_TEST"}],
+ "producerNotes":"All runs: Cluster 1 (46 stores), Kumo-Tabular medium, 1 pass, 20,000 forecast rows from the last 3 weeks before 2026-10-01, one NVIDIA A10G. Context-size test used most-recent-first history; first VRAM test used random rows from the customer training window. 8-pass test not run."}
+</script>
+<style>
+:root{color-scheme:light dark;
+ --bg:light-dark(#f4f7fa,#0c1116);--card:light-dark(#fff,#141c23);--fg:light-dark(#0f1d28,#e3ebf0);--mut:light-dark(#5a6874,#97a8b3);
+ --line:light-dark(#dfe6eb,#25313b);--blue:light-dark(#1f6feb,#6cb0ff);--teal:light-dark(#00897b,#4fd1c5);--amber:light-dark(#c26a00,#ffbd69);--rose:light-dark(#c2185b,#ff8fb8);--violet:light-dark(#6e40c9,#b49cff)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{min-width:0;max-width:1120px;margin:0 auto;padding:0 18px 60px}
+.hero{background:linear-gradient(135deg,#0b3a6e,#1f6feb 60%,#29b5e8);color:#fff;border-radius:0 0 22px 22px;padding:36px 26px 30px;margin:0 -18px 24px}
+.hero h1{margin:0 0 6px;font-size:clamp(1.5rem,3vw,2.1rem)}
+.hero p{margin:0;opacity:.92;max-width:760px}
+h2{font-size:1.2rem;margin:34px 0 4px}
+.lead{color:var(--mut);margin:0 0 14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.verdict{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+.v{background:var(--card);border:1px solid var(--line);border-left:6px solid var(--teal);border-radius:12px;padding:14px 16px}
+.v .q{font-size:.78rem;text-transform:uppercase;letter-spacing:.05em;color:var(--mut)}
+.v .a{font-size:1.15rem;font-weight:700;margin:2px 0}
+.v small{color:var(--mut)}
+.v.b{border-left-color:var(--blue)}.v.am{border-left-color:var(--amber)}.v.vi{border-left-color:var(--violet)}
+.kpis{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+.kpi b{display:block;font-size:1.6rem}
+.kpi span{color:var(--mut);font-size:.85rem}
+.k1 b{color:var(--teal)}.k2 b{color:var(--rose)}.k3 b{color:var(--blue)}.k4 b{color:var(--amber)}
+.charts{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,470px),1fr))}
+.ct{font-weight:600;margin:0 0 2px}.cs{color:var(--mut);font-size:.85rem;margin:0 0 8px}
+.chart-box{position:relative;width:100%;height:clamp(250px,30vw,320px)}
+.chart-box>canvas{width:100%!important;height:100%!important}
+.tw{max-width:100%;display:block;overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+table{border-collapse:collapse;width:100%;min-width:620px}
+th,td{padding:9px 12px;border-bottom:1px solid var(--line);text-align:right}
+th:first-child,td:first-child{text-align:left}
+th{font-size:.78rem;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)}
+tr:last-child td{border-bottom:0}
+tr.best td{background:light-dark(#e9f7f4,#12302c)}
+.bar{display:flex;align-items:center;gap:10px;margin:9px 0;font-size:.9rem}
+.bar .lab{flex:0 0 170px}
+.bar .trk{display:block;flex:1;height:16px;background:light-dark(#e8eef3,#1f2a33);border-radius:8px;overflow:hidden;position:relative}
+.bar .fil{display:block;height:100%;border-radius:8px}
+.bar .v2{flex:0 0 64px;text-align:right;color:var(--mut)}
+@media (max-width:520px){.bar .lab{flex-basis:110px}}
+ul.n{margin:0;padding-left:20px}ul.n li{margin:4px 0}
+code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.86em;background:light-dark(#eef3f7,#1d2730);padding:1px 6px;border-radius:5px;overflow-wrap:anywhere}
+section{min-width:0;max-width:100%}
+footer{margin-top:36px;color:var(--mut);font-size:.84rem;text-align:center}
+</style>
+</head>
+<body>
+<main>
+<header class="hero">
+ <h1>Kumo-Tabular test results</h1>
+ <p>Cluster 1 (46 stores, 6 proteins, 30-minute slots). Forecasting the 3 weeks before Oct 1, 2026 on one NVIDIA A10G GPU.</p>
+</header>
+
+<section id="answers">
+<h2>The short answer</h2>
+<div class="verdict">
+ <div class="v"><div class="q">Enough history?</div><div class="a">Yes, 100k rows</div><small>More history (500k, 1M) did not improve accuracy.</small></div>
+ <div class="v b"><div class="q">How accurate?</div><div class="a">47.4% wMAPE</div><small>The best possible on this data is 40.9%.</small></div>
+ <div class="v am"><div class="q">How fast?</div><div class="a">~13 s per 20k slots</div><small>At 100k history rows. 1M rows took 13 minutes.</small></div>
+ <div class="v vi"><div class="q">Right GPU?</div><div class="a">A10G (22 GB)</div><small>100k history uses 2.5 GB. A 96 GB GPU is only needed for full history.</small></div>
+</div>
+</section>
+
+<section id="kpis">
+<h2>Best setting: 100k history rows</h2>
+<div class="kpis">
+ <div class="kpi k1"><b>47.4%</b><span>wMAPE (business view)</span></div>
+ <div class="kpi k2"><b>40.9%</b><span>best possible on this data</span></div>
+ <div class="kpi k3"><b>2.5 GB</b><span>peak GPU memory</span></div>
+ <div class="kpi k4"><b>~70 min</b><span>est. all 45 clusters, 3 weeks, one A10G</span></div>
+</div>
+</section>
+
+<section id="accuracy">
+<h2>Accuracy vs history size</h2>
+<p class="lead">More history did not help. 1M rows reaches back about 5 months, into a different season and promo period.</p>
+<div class="charts">
+ <div class="card"><p class="ct">wMAPE (lower is better)</p><p class="cs">Average of 2 runs. The dashed line is the best possible score.</p><div class="chart-box"><canvas id="wm"></canvas></div></div>
+ <div class="card"><p class="ct">CRPS (lower is better)</p><p class="cs">Scores the full forecast range, not just one number.</p><div class="chart-box"><canvas id="cr"></canvas></div></div>
+</div>
+</section>
+
+<section id="cost">
+<h2>GPU memory and run time</h2>
+<p class="lead">Memory grows in a straight line (~11 KB per history row). Time grows much faster, so it is the real limit.</p>
+<div class="charts">
+ <div class="card"><p class="ct">Peak GPU memory (GB)</p><p class="cs">The model itself is 0.26 GB.</p><div class="chart-box"><canvas id="vr"></canvas></div></div>
+ <div class="card"><p class="ct">Run time per 20k forecast slots (seconds)</p><p class="cs">Every forecast row compares against every history row.</p><div class="chart-box"><canvas id="tm"></canvas></div></div>
+</div>
+</section>
+
+<section id="table">
+<h2>All runs</h2>
+<div class="tw"><table>
+<tr><th>History rows</th><th>Run</th><th>GPU memory</th><th>Time</th><th>CRPS</th><th>wMAPE</th><th>80% range hit rate</th></tr>
+<tr class="best"><td>100,000</td><td>1</td><td>2.5 GB</td><td>16 s</td><td>5.83</td><td>47.5%</td><td>75%</td></tr>
+<tr class="best"><td>100,000</td><td>2</td><td>2.6 GB</td><td>11 s</td><td>5.81</td><td>47.4%</td><td>76%</td></tr>
+<tr><td>500,000</td><td>1</td><td>6.5 GB</td><td>204 s</td><td>6.28</td><td>48.7%</td><td>80%</td></tr>
+<tr><td>500,000</td><td>2</td><td>6.5 GB</td><td>205 s</td><td>5.98</td><td>47.5%</td><td>80%</td></tr>
+<tr><td>1,000,000</td><td>1</td><td>12.5 GB</td><td>798 s</td><td>7.79</td><td>64.0%</td><td>80%</td></tr>
+<tr><td>1,000,000</td><td>2</td><td>12.5 GB</td><td>799 s</td><td>6.18</td><td>49.3%</td><td>81%</td></tr>
+</table></div>
+<p class="lead" style="margin-top:8px">The 80% range hit rate is how often actual demand fell inside the forecast's 10th–90th percentile range. 80% means the range is well calibrated.</p>
+</section>
+
+<section id="gpu">
+<h2>Which GPU?</h2>
+<div class="card">
+ <div id="gpus"></div>
+ <p class="cs" style="margin-top:10px">Bars show GPU memory. Markers: 100k history (2.5 GB), 1M (12.5 GB), full cluster history ~4.5M (~50 GB, est.).</p>
+</div>
+<div class="card" style="margin-top:12px">
+<ul class="n">
+ <li><b>A10G (<code>GPU_NV_S</code>) is enough</b> for 100k–1M history rows. It was also the only GPU type that ever got capacity in AWS US West 2 during testing.</li>
+ <li><b>A 96 GB GPU</b> (<code>GPU_R6K_G1_16</code>) is needed only to pass a full cluster history. Run time would be very long, and these tests show no accuracy benefit.</li>
+ <li><b>To go faster,</b> use more A10Gs in parallel (one cluster per GPU) rather than a bigger GPU.</li>
+</ul>
+</div>
+</section>
+
+<section id="next">
+<h2>Not done yet</h2>
+<div class="card"><ul class="n">
+ <li>8 passes per forecast (NVIDIA's example) at 100k rows, then at 500k if it helps.</li>
+ <li>Large model size, plus richer columns: other proteins' demand, promo timing, last year's same slot.</li>
+ <li>LightGBM on the same data, for a fair comparison.</li>
+ <li>All 45 clusters plus the global model, on the customer's validation windows.</li>
+</ul></div>
+</section>
+
+<footer>Results tables: <code>SYNTHETIC_STORE_DATA.KUMO_TESTING.C01_CONTEXT_SIZE_TEST</code> · <code>C01_VRAM_TEST</code> · Model <code>KUMO_TABULAR / BASE_MEDIUM</code></footer>
+</main>
+
+<script type="module">
+const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+const C = dark ? {text:'#b8c5cb',grid:'rgba(184,197,203,.16)',teal:'#4fd1c5',rose:'#ff8fb8',blue:'#6cb0ff',amber:'#ffbd69',bar:'#2a3843'}
+               : {text:'#53616c',grid:'rgba(20,33,43,.10)',teal:'#00897b',rose:'#c2185b',blue:'#1f6feb',amber:'#c26a00',bar:'#e8eef3'};
+
+// GPU bars
+const gp = [['A10G · GPU_NV_S',22],['L40S',44],['A100 (per GPU)',40],['H100',80],['RTX PRO 6000',96]];
+const marks = [[2.5,'100k'],[12.5,'1M'],[50,'full']];
+const box = document.getElementById('gpus'), max = 100;
+for (const [n,gb] of gp) {
+  const r = document.createElement('div'); r.className = 'bar';
+  const l = document.createElement('span'); l.className = 'lab'; l.textContent = n;
+  const t = document.createElement('span'); t.className = 'trk';
+  const f = document.createElement('span'); f.className = 'fil'; f.style.width = (gb/max*100)+'%'; f.style.background = gb >= 50 ? C.teal : C.blue;
+  t.appendChild(f);
+  for (const [m] of marks) { const k = document.createElement('span'); k.style.cssText = `position:absolute;top:0;bottom:0;left:${m/max*100}%;width:2px;background:${C.amber}`; t.appendChild(k); }
+  const v = document.createElement('span'); v.className = 'v2'; v.textContent = gb+' GB';
+  r.append(l,t,v); box.appendChild(r);
+}
+
+await loadLibs({ scripts: ['/libs/chart.js@4.4.4/chart.umd.js'] });
+const labels = ['100k','500k','1M'];
+const ax = (y) => ({
+  x:{title:{display:true,text:'History rows',color:C.text},ticks:{color:C.text},grid:{color:C.grid},border:{color:C.grid}},
+  y:{title:{display:true,text:y,color:C.text},ticks:{color:C.text},grid:{color:C.grid},border:{color:C.grid}}});
+const base = {responsive:true,maintainAspectRatio:false,
+  plugins:{legend:{labels:{color:C.text,boxWidth:12}},tooltip:{backgroundColor:dark?'#1d2730':'#fff',titleColor:C.text,bodyColor:C.text,borderColor:C.grid,borderWidth:1}}};
+
+new window.Chart(document.getElementById('wm'), {type:'line', data:{labels, datasets:[
+  {label:'Kumo-Tabular',data:[47.45,48.07,56.62],borderColor:C.teal,backgroundColor:C.teal,pointRadius:6,tension:.25},
+  {label:'Best possible',data:[40.9,40.9,40.9],borderColor:C.rose,borderDash:[6,5],pointRadius:0}]},
+  options:{...base,scales:{...ax('wMAPE %'),y:{...ax('wMAPE %').y,suggestedMin:35,suggestedMax:60}}}});
+
+new window.Chart(document.getElementById('cr'), {type:'bar', data:{labels, datasets:[
+  {label:'CRPS (avg of 2 runs)',data:[5.82,6.13,6.99],backgroundColor:[C.teal,C.blue,C.blue],borderRadius:6}]},
+  options:{...base,plugins:{...base.plugins,legend:{display:false}},scales:{...ax('CRPS'),y:{...ax('CRPS').y,beginAtZero:true}}}});
+
+const rows = ['50k','100k','200k','350k','500k','1M'];
+new window.Chart(document.getElementById('vr'), {type:'bar', data:{labels:rows, datasets:[
+  {label:'Peak GPU GB',data:[2.14,2.51,3.39,4.75,6.54,12.5],backgroundColor:C.blue,borderRadius:6}]},
+  options:{...base,plugins:{...base.plugins,legend:{display:false}},scales:{...ax('GB'),y:{...ax('GB').y,beginAtZero:true}}}});
+
+new window.Chart(document.getElementById('tm'), {type:'line', data:{labels:rows, datasets:[
+  {label:'Seconds',data:[11.9,13.3,35.6,101.7,204.4,798.4],borderColor:C.amber,backgroundColor:C.amber,pointRadius:6,tension:.25}]},
+  options:{...base,plugins:{...base.plugins,legend:{display:false}},scales:{...ax('Seconds'),y:{...ax('Seconds').y,beginAtZero:true}}}});
+</script>
+</body>
+</html>
