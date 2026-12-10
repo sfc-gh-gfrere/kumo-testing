@@ -4,6 +4,7 @@ from snowflake.ml.registry import Registry
 from snowflake.ml.model.batch_inference import InputSpec, OutputSpec, ResourcesSpec, SaveMode
 
 s = session()
+s.use_warehouse("ML_PERF_WH")
 s.sql("CREATE STAGE IF NOT EXISTS SYNTHETIC_STORE_DATA.KUMO_TESTING.BATCH_OUTPUT").collect()
 mv = Registry(session=s, database_name="SYNTHETIC_STORE_DATA", schema_name="KUMO_TESTING").get_model("KUMO_TABULAR").version("NATIVE_MEDIUM")
 X = s.table("SYNTHETIC_STORE_DATA.KUMO_TESTING.UNBOUND_INPUT").select("FEATURES", "TARGET", "PARTITION_KEY")
