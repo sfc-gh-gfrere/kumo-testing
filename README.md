@@ -4,6 +4,12 @@ Sizing and performance tests for NVIDIA's open-source tabular foundation model *
 
 **Scenario.** The data covers 3,000 restaurants, 6 proteins, and 24 half-hour slots a day (8am–8pm). Stores are grouped into **45 clusters** of uneven size, 29–115 stores each. There is **one model per cluster**, and it forecasts every store × protein × slot. This mirrors the customer's current per-cluster tree model. All data is synthetic, including protein interactions: cannibalization, halo effects and shared traffic shocks.
 
+## Key takeaways
+
+- One A10G forecasts all 45 clusters for a full week (2.88M rows, 4 passes) in about 5 minutes.
+- On a Snowpark-optimized warehouse the same work is estimated at hours. Adding nodes did not help with 10k + 4k partitions, because concurrency stayed around 16.
+- 10k history rows per cluster is enough. Accuracy stopped improving at 5k–10k rows.
+
 ## How Kumo-Tabular runs here
 
 | | Tree model (LightGBM / XGBoost) | Kumo-Tabular |
