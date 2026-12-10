@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="snowflake-source" content="cortex-agent-authored">
+<title>Kumo-Tabular sizing: GPU vs Snowpark-optimized warehouse</title>
+<script type="application/json" id="snowflake-report-metadata">
+{"schemaVersion":1,"generated":"2026-12-10",
+ "intent":"Sizing results for native unbound Kumo-Tabular (one model per store cluster, 7-day 30-minute protein forecast): run time, memory, passes, partitions and warehouse concurrency, GPU (A10G) vs Snowpark-optimized warehouses.",
+ "dataSources":[{"type":"table","name":"SYNTHETIC_STORE_DATA.KUMO_TESTING.WK_GPU_SIZING"},{"type":"table","name":"SYNTHETIC_STORE_DATA.KUMO_TESTING.WK_WH_SIZING"},{"type":"table","name":"SYNTHETIC_STORE_DATA.KUMO_TESTING.WK_WH_TIMING"},{"type":"table","name":"SYNTHETIC_STORE_DATA.KUMO_TESTING.WK_GPU_TIMING"},{"type":"table","name":"SYNTHETIC_STORE_DATA.KUMO_TESTING.WK_GPU_PRED"},{"type":"table","name":"SYNTHETIC_STORE_DATA.KUMO_TESTING.C01_VRAM_TEST"},{"type":"table","name":"SYNTHETIC_STORE_DATA.KUMO_TESTING.GPU_PASS_TIMING"}],
+ "producerNotes":"Built by build_report.py from the result tables. Warehouse memory = max_python_process_memory_usage from GET_QUERY_OPERATOR_STATS. Effective concurrency = partitions x average model seconds per partition / wall seconds."}
+</script>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f7fa,#0c1116);--card:light-dark(#fff,#141c23);--fg:light-dark(#0f1d28,#e3ebf0);--mut:light-dark(#5a6874,#97a8b3);--line:light-dark(#dfe6eb,#25313b);--teal:light-dark(#00897b,#4fd1c5);--amber:light-dark(#c26a00,#ffbd69)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{min-width:0;max-width:1120px;margin:0 auto;padding:0 18px 60px}
+.hero{background:linear-gradient(135deg,#0b3a6e,#1f6feb 60%,#29b5e8);color:#fff;border-radius:0 0 22px 22px;padding:34px 26px 28px;margin:0 -18px 24px}
+.hero h1{margin:0 0 6px;font-size:clamp(1.4rem,3vw,2rem)}
+.hero p{margin:0;opacity:.92;max-width:820px}
+h2{font-size:1.2rem;margin:34px 0 4px}
+.lead{color:var(--mut);margin:0 0 14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:14px;min-width:0}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+.two{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr))}
+.v{background:var(--card);border:1px solid var(--line);border-left:6px solid var(--teal);border-radius:12px;padding:14px 16px}
+.v.warn{border-left-color:var(--amber)}
+.v .q{font-size:.76rem;text-transform:uppercase;letter-spacing:.05em;color:var(--mut)}
+.v .a{font-size:1.2rem;font-weight:700;margin:2px 0}
+.v small{color:var(--mut)}
+.tw{overflow-x:auto;max-width:100%}
+table{border-collapse:collapse;width:100%;font-size:.9rem}
+th,td{padding:7px 9px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--mut);font-weight:600;font-size:.8rem}
+.chart-box{position:relative;width:100%;height:clamp(260px,34vw,340px)}
+.chart-box>canvas{width:100%!important;height:100%!important}
+table.wrap td,table.wrap th{white-space:normal}
+code{overflow-wrap:anywhere;font-size:.86em}
+ul{margin:6px 0;padding-left:20px}
+</style>
+</head>
+<body>
+<main>
+<div class="hero">
+<h1>Kumo-Tabular sizing: GPU vs Snowpark-optimized warehouse</h1>
+<p>One model per store cluster (45 clusters, 29&ndash;115 stores). Each model forecasts the next 7 days of 30-minute demand for every store &times; protein, 8am&ndash;8pm. History is 10k rows per cluster, sampled from the customer's window: weeks &minus;1 to &minus;9 and &minus;49 to &minus;54. The model is native unbound Kumo-Tabular (medium) from the Snowflake Model Registry.</p>
+</div>
+
+<div class="grid" id="verdict"></div>
+
+<h2>Test scope</h2>
+<p class="lead">Every test is listed with its exact size. "Partition" means one model call: history rows plus forecast rows.</p>
+<div class="card tw"><table class="wrap">
+<tr><th>Test</th><th>Partitions</th><th>History / forecast rows per partition</th><th>Passes</th><th>Compute</th></tr>
+<tr><td>Single-partition sizing (Cluster 1)</td><td>1</td><td>2.5k / 5k / 10k &times; 1k / 4k</td><td>1, 4, 8</td><td>A10G; Snowpark-optimized Medium</td></tr>
+<tr><td>Concurrency on one node</td><td>8 / 16 / 32 copies</td><td>2.5k&ndash;10k / 1k&ndash;4k</td><td>1</td><td>Snowpark-optimized Medium (1 node)</td></tr>
+<tr><td>Node scaling</td><td>64 / 128</td><td>10k / 4k chunks; 2.5k / 1k</td><td>1, 4</td><td>Snowpark-optimized Large (2 nodes), X-Large (4 nodes)</td></tr>
+<tr><td>All 45 clusters, full week</td><td>45 (one per cluster) or 742 (4k-row chunks)</td><td>10k / 28.6k&ndash;110k, or 10k / &le;4k</td><td>4</td><td>1 A10G</td></tr>
+</table></div>
+
+<h2>1. One partition: time and memory</h2>
+<p class="lead">Warehouse time grows quickly with history rows and roughly in proportion to passes. GPU time stays in seconds.</p>
+<div class="two">
+<div class="card"><div class="chart-box"><canvas id="cTime"></canvas></div></div>
+<div class="card"><div class="chart-box"><canvas id="cMem"></canvas></div></div>
+</div>
+<div class="card tw"><table id="tSingle"></table></div>
+
+<h2>2. Warehouse concurrency and nodes</h2>
+<p class="lead">Effective concurrency is how many partitions actually ran at once: partitions &times; average model time per partition &divide; wall time. Memory per partition never came close to the node's limit, but concurrency stayed well below the number of Python runtimes.</p>
+<div class="card"><div class="chart-box"><canvas id="cConc"></canvas></div></div>
+<div class="card tw"><table id="tConc"></table></div>
+
+<h2>3. All 45 clusters, full 7-day forecast</h2>
+<div class="card tw"><table id="t45"></table></div>
+
+<h2>Sizing guidance</h2>
+<div class="card"><ul id="guide"></ul></div>
+
+<h2>Reference: earlier runs</h2>
+<p class="lead">These runs show how memory and time grow, at sizes larger than this use case needs. They were run on the GPU only.</p>
+<div class="two">
+<div class="card"><div class="chart-box"><canvas id="cVram"></canvas></div><small>Cluster 1, 20k forecast rows, A10G, custom model (8 passes).</small></div>
+<div class="card tw"><table id="tPass"></table><small>Cluster 1, 10k history + 20k forecast, warm A10G, native adapter.</small></div>
+</div>
+
+<h2>Accuracy check (secondary)</h2>
+<div class="card tw"><table id="tAcc"></table><small>All 45 clusters, Oct 1&ndash;7 2026, 4 passes. The noise floor is the wMAPE of the true expected demand in the synthetic data: the best any model could do.</small></div>
+
+<h2>Where things live</h2>
+<div class="card"><ul>
+<li><b>Schema:</b> <code>SYNTHETIC_STORE_DATA.KUMO_TESTING</code></li>
+<li><b>Models:</b>
+<ul>
+<li><code>KUMO_TABULAR</code>, warehouse versions <code>NATIVE_MEDIUM_WH_1PASS</code>, <code>NATIVE_MEDIUM_WH_4PASS</code> (default) and <code>NATIVE_MEDIUM_WH</code> (8 passes)</li>
+<li><code>KUMO_TABULAR_GPU/NATIVE_MEDIUM</code> (SPCS)</li>
+</ul></li>
+<li><b>Inputs:</b> <code>WK_INPUT</code> (45 partitions), <code>WK_INPUT_4K</code> (742 chunks), <code>WK_SINGLE</code>. SQL is in <code>sql/04_wk_input.sql</code>.</li>
+<li><b>Results:</b> <code>WK_GPU_SIZING</code>, <code>WK_WH_SIZING</code>, <code>WK_WH_TIMING</code>, <code>WK_GPU_TIMING</code>, <code>WK_GPU_PRED</code></li>
+<li><b>Compute:</b> <code>KUMO_NV_S_POOL</code> (1&times; A10G), <code>KUMO_SPO_WH2</code>, <code>KUMO_SPO_WH3</code> (both <code>MEMORY_16X</code>)</li>
+</ul></div>
+</main>
+<script type="module">
+const D = /*DATA*/null;
+const { Chart } = await loadLibs({ scripts: ['/libs/chart.js@4.4.4/chart.umd.js'] });
+const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+const C = dark ? {text:'#b8c5cb',grid:'rgba(184,197,203,0.18)',a:'#5fd0c5',b:'#82b3ff',c:'#ffbd69',d:'#ff8fb8'}
+               : {text:'#53616c',grid:'rgba(20,33,43,0.14)',a:'#007c74',b:'#2b65b7',c:'#b86600',d:'#c2185b'};
+Chart.defaults.color = C.text; Chart.defaults.borderColor = C.grid;
+const k = n => n >= 1000 ? (n/1000).toFixed(n % 1000 ? 1 : 0) + 'k' : String(n);
+const f1 = x => x == null ? '—' : Number(x).toFixed(1);
+const esc = t => String(t).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const table = (id, head, rows) => { document.getElementById(id).innerHTML =
+  '<tr>' + head.map(h => `<th>${esc(h)}</th>`).join('') + '</tr>' + rows.map(r => '<tr>' + r.map(c => `<td>${esc(c)}</td>`).join('') + '</tr>').join(''); };
+const opts = (yt, log) => ({responsive:true, maintainAspectRatio:false, plugins:{legend:{labels:{color:C.text}}},
+  scales:{x:{ticks:{color:C.text},grid:{color:C.grid}}, y:{type: log ? 'logarithmic' : 'linear', title:{display:true,text:yt,color:C.text}, ticks:{color:C.text}, grid:{color:C.grid}}}});
+
+// 1. single partition
+const cells = [...new Set(D.gpu_single.map(r => `${k(r.H)}+${k(r.F)}`))];
+const get = (src, p, cell, key) => { const r = src.find(r => r.P === p && `${k(r.H)}+${k(r.F)}` === cell && (r.STATUS ?? 'OK') === 'OK'); return r ? r[key] : null; };
+const cols = [C.a, C.b, C.c];
+new Chart(document.getElementById('cTime'), {type:'bar', data:{labels:cells, datasets:[
+  ...[1,4,8].map((p,i) => ({label:`Warehouse, ${p} pass${p>1?'es':''}`, data:cells.map(c => get(D.wh_single,p,c,'S')), backgroundColor:cols[i]})),
+  ...[1,8].map((p,i) => ({label:`A10G, ${p} pass${p>1?'es':''}`, data:cells.map(c => get(D.gpu_single,p,c,'S')), backgroundColor:[C.d,'#888'][i]}))]},
+  options:{...opts('Seconds (log scale)', true), plugins:{title:{display:true,text:'Time per partition (history + forecast rows)',color:C.text},legend:{labels:{color:C.text}}}}});
+new Chart(document.getElementById('cMem'), {type:'bar', data:{labels:cells, datasets:[
+  {label:'Warehouse, 1 pass (Python process peak)', data:cells.map(c => get(D.wh_single,1,c,'M')), backgroundColor:C.b},
+  {label:'A10G, 8 passes (GPU peak)', data:cells.map(c => get(D.gpu_single,8,c,'M')), backgroundColor:C.d}]},
+  options:{...opts('GB'), plugins:{title:{display:true,text:'Peak memory per partition',color:C.text},legend:{labels:{color:C.text}}}}});
+table('tSingle', ['History + forecast', 'Passes', 'A10G s', 'A10G GB', 'Warehouse s', 'Warehouse GB', 'Warehouse ÷ GPU'],
+  [1,4,8].flatMap(p => cells.map(c => { const g = get(D.gpu_single,p,c,'S'), w = get(D.wh_single,p,c,'S');
+    const skipped = D.wh_single.find(r => r.P === p && `${k(r.H)}+${k(r.F)}` === c) ? null : 'skipped (> 40 min)';
+    return [c, p, g == null ? '—' : g.toFixed(2), f1(get(D.gpu_single,p,c,'M')), w == null ? (skipped || '—') : w.toFixed(0), f1(get(D.wh_single,p,c,'M')),
+            g && w ? Math.round(w/g) + '×' : '—']; })));
+
+// 2. concurrency + nodes
+const conc = [...D.wh_conc.map(r => ({label:`Medium, ${r.N} × ${k(r.H)}+${k(r.F)}`, n:r.N, size:'Medium (1 node)', ...r})),
+              ...D.wh_nodes.map(r => ({label:`${r.C.includes('XLARGE') ? 'X-Large' : 'Large'}, ${r.N} × ${k(r.H)}`, n:r.N,
+                                       size: r.C.includes('XLARGE') ? 'X-Large (4 nodes)' : 'Large (2 nodes)', ...r}))];
+conc.forEach(r => r.eff = r.MS && r.S ? r.N * r.MS / r.S : null);
+table('tConc', ['Warehouse', 'Partitions', 'Rows per partition', 'Passes', 'Wall s', 'Model s per partition', 'Peak GB', 'Effective concurrency'],
+  conc.map(r => [r.size, r.N, `${k(r.H)}+${k(r.F || 0)}`.replace(/\+0$/, ''), r.P, f1(r.S), f1(r.MS), f1(r.M), r.eff ? r.eff.toFixed(1) : (r.STATUS || '—')]));
+const sizes = ['Medium (1 node)', 'Large (2 nodes)', 'X-Large (4 nodes)'];
+new Chart(document.getElementById('cConc'), {type:'scatter', data:{datasets: sizes.map((sz,i) => ({label:sz,
+  data: conc.filter(r => r.size === sz && r.eff).map(r => ({x:r.N, y:r.eff})), backgroundColor:cols[i], pointRadius:6}))},
+  options:{...opts('Partitions running at once'), plugins:{title:{display:true,text:'Effective concurrency vs partitions submitted',color:C.text},legend:{labels:{color:C.text}}},
+    scales:{x:{type:'linear',title:{display:true,text:'Partitions in the query',color:C.text},ticks:{color:C.text},grid:{color:C.grid}},
+            y:{title:{display:true,text:'Partitions running at once',color:C.text},ticks:{color:C.text},grid:{color:C.grid}}}}});
+
+// 3. all 45 clusters
+const xlChunk = D.wh_nodes.find(r => r.C.includes('XLARGE') && r.P === 1 && r.H === 10000);
+const xlEff = xlChunk ? xlChunk.N * xlChunk.MS / xlChunk.S : null;
+const rows45 = D.gpu_45.map(r => [`A10G, ${r.RUN.slice(3)}`, r.N, `10k + ${k(r.FMIN)}–${k(r.FMAX)}`, 4, (r.S/60).toFixed(1) + ' min', f1(r.M)]);
+if (xlChunk) {
+  const n = D.gpu_45.find(r => r.RUN.startsWith('B'))?.N || 742;
+  rows45.push(['X-Large warehouse, 4k-row chunks (estimated from one wave)', n, '10k + ≤4k', 1, (n * xlChunk.MS / xlEff / 3600).toFixed(1) + ' h', f1(xlChunk.M)]);
+  rows45.push(['X-Large warehouse, same, 4 passes (estimated)', n, '10k + ≤4k', 4, (4 * n * xlChunk.MS / xlEff / 3600).toFixed(1) + ' h', '—']);
+}
+table('t45', ['Run', 'Partitions', 'Rows per partition', 'Passes', 'Wall time', 'Peak GB'], rows45);
+
+// verdict + guidance
+const gA = D.gpu_45.find(r => r.RUN.startsWith('A')), gB = D.gpu_45.find(r => r.RUN.startsWith('B'));
+const w1 = get(D.wh_single,1,'10k+4k','S'), g1 = get(D.gpu_single,1,'10k+4k','S');
+const maxWhMem = Math.max(...D.wh_single.map(r => r.M || 0), ...conc.map(r => r.M || 0));
+const maxEff = Math.max(...conc.map(r => r.eff || 0));
+document.getElementById('verdict').innerHTML = [
+  ['All 45 clusters, 1 A10G', gA ? (gA.S/60).toFixed(1) + ' min' : '—', `${gA ? (gA.F/1e6).toFixed(2) : ''}M forecast rows, 4 passes, peak ${gA ? f1(gA.M) : ''} GB`],
+  ['One partition, 10k + 4k, 1 pass', w1 && g1 ? Math.round(w1/g1) + '× faster on GPU' : '—', `Warehouse ${w1 ? w1.toFixed(0) : '—'} s vs A10G ${g1 ? g1.toFixed(2) : '—'} s`],
+  ['Warehouse memory per partition', `≤ ${maxWhMem.toFixed(1)} GB`, 'About 4.6 GB baseline (runtime + model in fp32), plus rows'],
+  ['Warehouse concurrency reached', `≤ ${maxEff.toFixed(0)} at once`, 'Below 32 runtimes per node; adding nodes did not raise it for large partitions', 'warn'],
+].map(([q,a,s,c]) => `<div class="v ${c||''}"><div class="q">${esc(q)}</div><div class="a">${esc(a)}</div><small>${esc(s)}</small></div>`).join('');
+document.getElementById('guide').innerHTML = [
+  'Use the GPU for this workload. One A10G runs all 45 clusters for a full week in about 5 minutes, and peak memory (9 GB on the largest cluster) fits easily.',
+  'History: 10k rows per cluster. Accuracy stopped improving at 5k–10k rows, which also matches typical TabArena training-set sizes (median ~4.3k rows for regression).',
+  'Passes: time grows roughly in proportion to passes on both platforms. 4 passes is a reasonable default.',
+  'On a warehouse, every partition costs about 4.6 GB before any rows. 32 partitions per node fit in 256 GB (MEMORY_16X) at these sizes, so memory is not the limit.',
+  'Warehouse concurrency, not memory, is the limit: partitions running at once stayed below the runtime count, and a bigger warehouse did not help for 10k + 4k partitions. Smaller partitions reached higher concurrency.',
+  'Each partition must finish within the 50-minute table-function limit. Split each cluster\'s forecast rows into chunks; each chunk carries the cluster\'s history.',
+].map(t => `<li>${esc(t)}</li>`).join('');
+
+// reference
+new Chart(document.getElementById('cVram'), {type:'line', data:{labels:D.vram_ref.map(r => k(r.H)), datasets:[
+  {label:'Peak GPU memory (GB)', data:D.vram_ref.map(r => r.M), borderColor:C.a, backgroundColor:C.a, yAxisID:'y'},
+  {label:'Seconds', data:D.vram_ref.map(r => r.S), borderColor:C.c, backgroundColor:C.c, yAxisID:'y1'}]},
+  options:{responsive:true, maintainAspectRatio:false, plugins:{title:{display:true,text:'History rows vs GPU memory and time',color:C.text},legend:{labels:{color:C.text}}},
+    scales:{x:{title:{display:true,text:'History rows',color:C.text},ticks:{color:C.text},grid:{color:C.grid}},
+            y:{title:{display:true,text:'GB',color:C.text},ticks:{color:C.text},grid:{color:C.grid}},
+            y1:{position:'right',title:{display:true,text:'Seconds',color:C.text},ticks:{color:C.text},grid:{drawOnChartArea:false}}}}});
+table('tPass', ['Passes', 'Seconds (median)', 'Peak GPU GB'], D.pass_ref.map(r => [r.P, r.S.toFixed(2), f1(r.M)]));
+
+// accuracy
+const a = D.acc[0] || {};
+table('tAcc', ['Protein', 'wMAPE', 'Noise floor'], [['All', (a.WMAPE*100).toFixed(1)+'%', (a.FLOOR*100).toFixed(1)+'%'],
+  ...D.acc_protein.map(r => [r.COMMODITY, (r.WMAPE*100).toFixed(1)+'%', (r.FLOOR*100).toFixed(1)+'%'])]);
+</script>
+</body>
+</html>

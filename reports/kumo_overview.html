@@ -4,178 +4,92 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="snowflake-source" content="cortex-agent-authored">
-<title>Kumo-Tabular Demand Forecasting – Setup Overview</title>
+<title>Kumo-Tabular in Snowflake: overview</title>
 <script type="application/json" id="snowflake-report-metadata">
-{"schemaVersion":1,"generated":"2026-12-09",
- "intent":"Explain how the Kumo-Tabular protein demand forecasting test was set up in Snowflake: data, model, versioning with Datasets, compute, and results so far.",
- "dataSources":[{"type":"table","name":"SYNTHETIC_STORE_DATA.KUMO_TESTING.DEMAND_30MIN"},{"type":"table","name":"SYNTHETIC_STORE_DATA.KUMO_TESTING.C01_FULL"}],
- "producerNotes":"VRAM numbers are from job JOB_VRAM_TEST_1016FD67_JKZD351D8N9A on one A10G. Context-size accuracy test (C01_CONTEXT_SIZE_TEST) was still running when written."}
+{"schemaVersion":1,"generated":"2026-12-10",
+ "intent":"Overview of how NVIDIA Kumo-Tabular runs natively (unbound) in the Snowflake Model Registry for per-cluster 30-minute protein demand forecasting, how the tests were sized, and where every object lives.",
+ "dataSources":[{"type":"table","name":"SYNTHETIC_STORE_DATA.KUMO_TESTING.WK_INPUT"},{"type":"table","name":"SYNTHETIC_STORE_DATA.KUMO_TESTING.DEMAND_30MIN"}],
+ "producerNotes":"Static overview; numbers are in kumo_results.html."}
 </script>
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#f7f9fb,#0f1418);--card:light-dark(#fff,#172027);--fg:light-dark(#14212b,#dce5ea);--mut:light-dark(#53616c,#9fb0ba);--line:light-dark(#dbe3e8,#2a3640);--acc:light-dark(#0b6bcb,#6fb3ff);--ok:light-dark(#007c58,#4fd1a5);--warn:light-dark(#9a5b00,#ffbd69)}
+:root{color-scheme:light dark;--bg:light-dark(#f4f7fa,#0c1116);--card:light-dark(#fff,#141c23);--fg:light-dark(#0f1d28,#e3ebf0);--mut:light-dark(#5a6874,#97a8b3);--line:light-dark(#dfe6eb,#25313b);--teal:light-dark(#00897b,#4fd1c5);--blue:light-dark(#1f6feb,#6cb0ff)}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
-main{max-width:1080px;margin:0 auto;padding:28px 18px 60px}
-h1{font-size:1.7rem;margin:0 0 4px}
-h2{font-size:1.2rem;margin:34px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--line)}
-p.sub{color:var(--mut);margin:0 0 18px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin:12px 0}
-.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
-.kpi b{display:block;font-size:1.4rem;color:var(--acc)}
-.kpi span{color:var(--mut);font-size:.88rem}
-code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.88em;background:light-dark(#eef3f6,#1f2a32);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
-.tw{overflow-x:auto;border:1px solid var(--line);border-radius:8px;margin:10px 0}
-table{border-collapse:collapse;width:100%;min-width:560px;background:var(--card)}
-th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
-th{font-size:.82rem;text-transform:uppercase;letter-spacing:.03em;color:var(--mut)}
-tr:last-child td{border-bottom:0}
-.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch}
-.step{flex:1 1 170px;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:8px;padding:10px 12px}
-.step b{display:block}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{min-width:0;max-width:1080px;margin:0 auto;padding:0 18px 60px}
+.hero{background:linear-gradient(135deg,#0b3a6e,#1f6feb 60%,#29b5e8);color:#fff;border-radius:0 0 22px 22px;padding:34px 26px 28px;margin:0 -18px 24px}
+.hero h1{margin:0 0 6px;font-size:clamp(1.4rem,3vw,2rem)}
+.hero p{margin:0;opacity:.92;max-width:800px}
+h2{font-size:1.2rem;margin:32px 0 6px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:14px;min-width:0}
+.flow{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));align-items:stretch}
+.step{background:var(--card);border:1px solid var(--line);border-top:5px solid var(--blue);border-radius:12px;padding:12px 14px}
+.step b{display:block;margin-bottom:4px}
 .step small{color:var(--mut)}
-.tag{display:inline-block;font-size:.75rem;padding:1px 8px;border-radius:10px;border:1px solid currentColor}
-.done{color:var(--ok)}.todo{color:var(--warn)}
-ul{padding-left:20px}
+.tw{overflow-x:auto;max-width:100%}
+table{border-collapse:collapse;width:100%;font-size:.9rem}
+th,td{padding:7px 9px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--mut);font-weight:600;font-size:.8rem}
+code{overflow-wrap:anywhere;font-size:.86em}
+ul{margin:6px 0;padding-left:20px}
 </style>
 </head>
 <body>
 <main>
-<h1>Kumo-Tabular for 30-Minute Protein Demand Forecasting</h1>
-<p class="sub">Proof of concept in Snowflake · project <code>kumo-testing</code> · database <code>SYNTHETIC_STORE_DATA.KUMO_TESTING</code> · Dec 2026</p>
-
-<section id="goal">
-<h2>1. Goal</h2>
-<div class="card">
-Test NVIDIA's open-source tabular foundation model <b>Kumo-Tabular</b> (<code>nvidia/Kumo-Tabular</code>, OpenMDW-1.1) for forecasting protein demand (bone-in, spicy bone-in, fillet, tenders, spicy tenders, wings) for <b>3,000 restaurants</b> at <b>30-minute intervals</b>, 8am–8pm, with stores grouped into <b>clusters of similar restaurants</b> — mirroring how the customer is moving off Dataiku toward XGBoost/LightGBM per cluster.
+<div class="hero">
+<h1>Kumo-Tabular in Snowflake</h1>
+<p>NVIDIA's open-source tabular foundation model, served natively from the Snowflake Model Registry. It forecasts 30-minute protein demand for 3,000 restaurants in 45 store clusters, with one model per cluster. All data is synthetic.</p>
 </div>
-</section>
 
-<section id="locations">
-<h2>Where everything lives</h2>
-<div class="tw"><table>
-<tr><th>What</th><th>Location</th></tr>
-<tr><td>Model (Registry)</td><td><code>SYNTHETIC_STORE_DATA.KUMO_TESTING.KUMO_TABULAR</code>, version <code>BASE_MEDIUM</code></td></tr>
-<tr><td>Context Datasets</td><td><code>SYNTHETIC_STORE_DATA.KUMO_TESTING.C01_CONTEXT</code>, version <code>AS_OF_2026_10_01</code> (planned: <code>C02</code>…<code>C45_CONTEXT</code>, <code>GLOBAL_CONTEXT</code>)</td></tr>
-<tr><td>Data tables</td><td><code>SYNTHETIC_STORE_DATA.KUMO_TESTING</code>: <code>DEMAND_30MIN</code>, <code>STORES</code>, <code>STORE_CLUSTERS</code>, <code>STORE_MENU</code>, <code>MENU_ITEMS</code>, <code>CALENDAR</code>, <code>PROMOS</code>, <code>CROSS_PROMO_EFFECTS</code>, <code>C01_TEST</code>, <code>C01_FULL</code></td></tr>
-<tr><td>Test results</td><td><code>C01_VRAM_TEST</code>, <code>C01_CONTEXT_SIZE_TEST</code></td></tr>
-<tr><td>Compute pools</td><td><code>KUMO_NV_S_POOL</code>, <code>KUMO_R6K_POOL</code>, <code>KUMO_R6K8_POOL</code>, <code>KUMO_L40S_POOL</code>, <code>ML_PERF_CPU_M</code></td></tr>
-<tr><td>Code &amp; reports</td><td>Workspace folder <code>kumo-testing/</code>: <code>sql/</code>, <code>jobs/</code>, <code>reports/</code></td></tr>
-</table></div>
-</section>
-
-<section id="concept">
-<h2>2. How a tabular foundation model differs from regular ML</h2>
-<div class="tw"><table>
-<tr><th></th><th>LightGBM / XGBoost</th><th>Kumo-Tabular (tabular FM)</th></tr>
-<tr><td>Learning</td><td>Trained on your data; patterns stored in the model file</td><td>Pre-trained by NVIDIA on millions of tables; reads your history at prediction time (in-context learning)</td></tr>
-<tr><td>What a "model" is</td><td>Trained weights per cluster</td><td><b>Fixed weights + NVIDIA code + the history (context) you pass in</b></td></tr>
-<tr><td>Model size</td><td>Grows with data</td><td>Fixed ~250 MB (medium, 62M params)</td></tr>
-<tr><td>Where resources go</td><td>Training</td><td>Inference — history sits in GPU memory</td></tr>
-<tr><td>Versioning</td><td>New model version per retrain</td><td>One model; <b>history snapshots are the versions</b> (Snowflake Datasets)</td></tr>
-</table></div>
-</section>
-
-<section id="architecture">
-<h2>3. Setup in Snowflake</h2>
+<h2>How one forecast run works</h2>
 <div class="flow">
- <div class="step"><b>Synthetic data</b><small>3,000 stores · 6 proteins · 30-min slots · Sep 2024–Oct 2026</small></div>
- <div class="step"><b>Clusters</b><small>45 clusters (region × format × volume tier) + 1 global</small></div>
- <div class="step"><b>Context Datasets</b><small>One Dataset per cluster; a new version each day</small></div>
- <div class="step"><b>Model Registry</b><small><code>KUMO_TABULAR</code> — weights + predict code + NVIDIA package</small></div>
- <div class="step"><b>GPU inference</b><small>Model + cluster history → quantile forecasts per store × protein × slot</small></div>
+<div class="step"><b>1. History</b><small>10k rows per cluster, sampled from weeks &minus;1 to &minus;9 and &minus;49 to &minus;54 (the customer's training window). <code>TARGET</code> = actual pieces sold.</small></div>
+<div class="step"><b>2. Rows to forecast</b><small>Next 7 days &times; 24 slots &times; every store &times; protein in the cluster. <code>TARGET</code> = NULL.</small></div>
+<div class="step"><b>3. One partition per call</b><small>History and forecast rows share a partition key: one per cluster, or per forecast chunk on a warehouse.</small></div>
+<div class="step"><b>4. PREDICT</b><small>The model reads the history in context, with no training, and returns a prediction for each NULL-target row.</small></div>
 </div>
 
-<div class="card">
-<b>Model object (one):</b> <code>SYNTHETIC_STORE_DATA.KUMO_TESTING.KUMO_TABULAR</code>, version <code>BASE_MEDIUM</code> <span class="tag done">registered</span>
+<h2>Bound vs unbound</h2>
+<div class="card tw"><table>
+<tr><th></th><th>Bound</th><th>Unbound (used here)</th></tr>
+<tr><td>What's logged</td><td>The model with one history already fitted in</td><td>The model only; history is sent with each call</td></tr>
+<tr><td>Call</td><td>Score rows directly</td><td>A partitioned table function: <code>FEATURES</code>, <code>TARGET</code> (NULL = forecast) and a partition column</td></tr>
+<tr><td>Use when</td><td>One fixed history, reused many times</td><td>History changes daily, or there are many groups (45 clusters with one model object)</td></tr>
+<tr><td>Memory</td><td colspan="2">The same for the same history. The model processes history plus forecast rows either way.</td></tr>
+</table></div>
+
+<h2>Features (7-day safe)</h2>
+<div class="card"><p>Store, protein, slot, day of week, day of year, holiday, event, promo, plus lags that are always known 7 days ahead:</p>
 <ul>
-<li>Weights pulled directly from Hugging Face <code>nvidia/Kumo-Tabular</code> (rev v1.0.1, medium regressor).</li>
-<li>NVIDIA's inference library <code>structured-data-models==0.3.0</code> pinned as a dependency (the built-in Hugging Face importer only supports <code>transformers</code> models, so it is wrapped as a <code>CustomModel</code>).</li>
-<li><code>predict</code> input: rows flagged <code>IS_CONTEXT=1</code> (history with actuals) + <code>IS_CONTEXT=0</code> (rows to forecast). Output: <code>ROW_ID</code> + quantiles <code>q100, q500, q600, q900</code>.</li>
-</ul>
-</div>
+<li>7-, 14- and 21-day lags</li>
+<li>4-week average for the same weekday</li>
+<li>Same slot 364 days earlier</li>
+</ul></div>
 
-<div class="card">
-<b>Versioning with Snowflake Datasets (the "model versions"):</b>
+<h2>Test design</h2>
+<div class="card"><ul>
+<li><b>Sizes follow common practice:</b> 10k history rows (TabArena regression median ~4.3k training rows; accuracy plateaued at 5k&ndash;10k here) and a 7-day horizon, matching the customer's model.</li>
+<li><b>Passes:</b> 1, 4 or 8 (<code>num_estimators</code>, default 8). Run time grows roughly in proportion.</li>
+<li><b>GPU:</b> 1 A10G in an SPCS compute pool. A warm node is used, and every timing starts with an untimed warm-up.</li>
+<li><b>Warehouse:</b> Snowpark-optimized, <code>MEMORY_16X</code>, at Medium, Large and X-Large.
 <ul>
-<li>Weights and code never change → one model object.</li>
-<li>What changes is the history → each cluster gets a Dataset, e.g. <code>C01_CONTEXT</code> … <code>C45_CONTEXT</code>, plus <code>GLOBAL_CONTEXT</code>.</li>
-<li>New immutable Dataset version every day (e.g. <code>AS_OF_2026_10_01</code>). A forecast = <b>model version + Dataset name + Dataset version</b>, so every forecast is reproducible and traceable via ML lineage.</li>
-<li>Created so far: <code>C01_CONTEXT</code> / <code>AS_OF_2026_10_01</code> (496,080 rows) <span class="tag done">created</span></li>
-</ul>
-</div>
-</section>
+<li>Memory per partition comes from <code>GET_QUERY_OPERATOR_STATS</code>.</li>
+<li>Concurrency is measured from model time vs wall time.</li>
+<li>Small partitions run first, so a memory problem would show up before the big ones.</li>
+</ul></li>
+</ul></div>
 
-<section id="data">
-<h2>4. Synthetic data</h2>
-<div class="grid">
- <div class="card kpi"><b>3,000</b><span>stores, 10–15 menu items each</span></div>
- <div class="card kpi"><b>~325M</b><span>store × protein × 30-min rows</span></div>
- <div class="card kpi"><b>45</b><span>clusters (29–115 stores); Cluster 1 = 46 stores</span></div>
- <div class="card kpi"><b>4.6M</b><span>rows of full history for Cluster 1</span></div>
-</div>
-<div class="card">
-Calibrated to the customer's attached metrics (pieces per slot: bone-in ≈15, spicy bone-in ≈7.9, tenders ≈7.5, wings ≈9.5, fillet ≈3.9, spicy tenders ≈3.9). Includes lunch/dinner peaks, day-of-week and seasonality, holidays, game-day wing spikes, protein-specific promos, <b>cross-protein effects</b> (e.g. spicy-tender promo → tenders −15%) and shared store-traffic shocks so proteins move together.
-</div>
-<div class="tw"><table>
-<tr><th>Object</th><th>Purpose</th></tr>
-<tr><td><code>STORES</code>, <code>MENU_ITEMS</code>, <code>STORE_MENU</code></td><td>Store attributes and menus</td></tr>
-<tr><td><code>STORE_CLUSTERS</code></td><td>Store → cluster (45)</td></tr>
-<tr><td><code>CALENDAR</code>, <code>PROMOS</code>, <code>CROSS_PROMO_EFFECTS</code></td><td>Holidays/events, promos, cannibalization/halo</td></tr>
-<tr><td><code>DEMAND_30MIN</code></td><td>Store × protein × 30-min demand (with true expected demand)</td></tr>
-<tr><td><code>C01_TEST</code>, <code>C01_FULL</code></td><td>Cluster 1 features: training window (496k) and full history (4.5M + 134k validation)</td></tr>
+<h2>Where everything lives</h2>
+<div class="card tw"><table>
+<tr><th>What</th><th>Object</th></tr>
+<tr><td>Schema</td><td><code>SYNTHETIC_STORE_DATA.KUMO_TESTING</code></td></tr>
+<tr><td>Raw data</td><td><code>DEMAND_30MIN</code> (~325M rows), <code>STORES</code>, <code>STORE_CLUSTERS</code>, <code>STORE_MENU</code>, <code>MENU_ITEMS</code>, <code>CALENDAR</code>, <code>PROMOS</code>, <code>CROSS_PROMO_EFFECTS</code></td></tr>
+<tr><td>Model inputs</td><td><code>WK_INPUT</code> (45 partitions), <code>WK_INPUT_4K</code> (742 chunks), <code>WK_SINGLE</code> (sizing), built by <code>sql/04_wk_input.sql</code></td></tr>
+<tr><td>Warehouse model</td><td><code>KUMO_TABULAR</code>: <code>NATIVE_MEDIUM_WH_1PASS</code>, <code>NATIVE_MEDIUM_WH_4PASS</code> (default), <code>NATIVE_MEDIUM_WH</code> (8 passes)</td></tr>
+<tr><td>GPU model</td><td><code>KUMO_TABULAR_GPU</code>: <code>NATIVE_MEDIUM</code> (SPCS, batch inference)</td></tr>
+<tr><td>Results</td><td><code>WK_GPU_SIZING</code>, <code>WK_WH_SIZING</code>, <code>WK_WH_TIMING</code>, <code>WK_GPU_TIMING</code>, <code>WK_GPU_PRED</code>; reference: <code>P1_TIMING</code>, <code>P1_WH_TIMING</code>, <code>GPU_PASS_TIMING</code>, <code>WH_PASS_TIMING</code>, <code>C01_VRAM_TEST</code></td></tr>
+<tr><td>Compute</td><td><code>KUMO_NV_S_POOL</code> (1&times; A10G), <code>KUMO_SPO_WH2</code>, <code>KUMO_SPO_WH3</code>, <code>ML_PERF_CPU_M</code> (model logging)</td></tr>
+<tr><td>Code</td><td>Repo <code>sfc-gh-gfrere/kumo-testing</code>: <code>sql/</code>, <code>jobs/</code>, <code>reports/</code></td></tr>
 </table></div>
-</section>
-
-<section id="compute">
-<h2>5. GPU sizing — measured</h2>
-<div class="card">Cluster 1, 20,000 forecast rows, one NVIDIA A10G (22 GB). The model itself uses 0.26 GB; memory is driven by history rows (~10 KB per row).</div>
-<div class="tw"><table>
-<tr><th>History rows</th><th>Peak VRAM</th><th>Time</th><th>wMAPE (q500)</th></tr>
-<tr><td>50,000</td><td>2.1 GB</td><td>12 s</td><td>45.7%</td></tr>
-<tr><td>100,000</td><td>2.6 GB</td><td>11 s</td><td>45.4%</td></tr>
-<tr><td>200,000</td><td>3.4 GB</td><td>36 s</td><td>45.2%</td></tr>
-<tr><td>350,000</td><td>4.8 GB</td><td>102 s</td><td>45.3%</td></tr>
-<tr><td>496,080</td><td>6.5 GB</td><td>201 s</td><td>45.3%</td></tr>
-</table></div>
-<div class="card">
-<b>Takeaways:</b> memory scales linearly — an A10G fits ~2M rows; a full cluster history (~4.5M rows) needs ~50 GB → a single 96 GB GPU (<code>GPU_R6K_G1_16</code>). Run time grows faster than rows, so time, not memory, becomes the constraint. Accuracy was flat past 100k rows in this first test; a better-designed test (recent-first history up to 1M rows, CRPS, noise floor, repeats) is running.
-</div>
-<div class="tw"><table>
-<tr><th>Compute pool</th><th>Instance</th><th>Use</th></tr>
-<tr><td><code>KUMO_NV_S_POOL</code></td><td>1× A10G 22 GB</td><td>VRAM and context-size tests</td></tr>
-<tr><td><code>KUMO_R6K_POOL</code>, <code>KUMO_R6K8_POOL</code></td><td>1× RTX PRO 6000 96 GB</td><td>Full-history runs (awaiting capacity)</td></tr>
-<tr><td><code>KUMO_L40S_POOL</code></td><td>1× L40S 44 GB</td><td>Backup (awaiting capacity)</td></tr>
-<tr><td><code>ML_PERF_CPU_M</code></td><td>CPU</td><td>Model registration (no GPU needed)</td></tr>
-</table></div>
-</section>
-
-<section id="evaluation">
-<h2>6. Evaluation approach</h2>
-<div class="tw"><table>
-<tr><th>Metric</th><th>Role</th></tr>
-<tr><td>CRPS (mean pinball over 999 quantiles)</td><td>Primary — scores the full forecast distribution for intermittent counts</td></tr>
-<tr><td>Pinball loss at production quantile (q60) + over/under cost</td><td>Operational decision quality</td></tr>
-<tr><td>RMSSE vs seasonal naive</td><td>Comparable across proteins and clusters</td></tr>
-<tr><td>80% interval coverage, bias</td><td>Calibration</td></tr>
-<tr><td>wMAPE</td><td>Business reporting only</td></tr>
-</table></div>
-<div class="card">Planned comparison: <b>46 models</b> — 45 cluster models (own-cluster history) vs 1 global model (history from all clusters with cluster attributes as columns), plus an ablation of cross-protein features and explicit interaction terms.</div>
-</section>
-
-<section id="status">
-<h2>7. Status and next steps</h2>
-<div class="tw"><table>
-<tr><th>Item</th><th>Status</th></tr>
-<tr><td>Synthetic data with cross-protein interactions</td><td><span class="tag done">done</span></td></tr>
-<tr><td>Kumo-Tabular registered (<code>KUMO_TABULAR / BASE_MEDIUM</code>)</td><td><span class="tag done">done</span></td></tr>
-<tr><td>Cluster 1 context Dataset (<code>C01_CONTEXT / AS_OF_2026_10_01</code>)</td><td><span class="tag done">done</span></td></tr>
-<tr><td>VRAM measurement on A10G</td><td><span class="tag done">done</span></td></tr>
-<tr><td>Context-size accuracy test (100k / 500k / 1M)</td><td><span class="tag todo">running</span></td></tr>
-<tr><td>Full-history run on 96 GB GPU</td><td><span class="tag todo">waiting for GPU</span></td></tr>
-<tr><td>45 cluster Datasets + global Dataset, daily versions</td><td><span class="tag todo">next</span></td></tr>
-<tr><td>Backtest on customer windows; cluster vs global comparison</td><td><span class="tag todo">next</span></td></tr>
-</table></div>
-</section>
 </main>
 </body>
 </html>
